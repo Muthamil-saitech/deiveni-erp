@@ -30,6 +30,16 @@ class AccountLedgerReportRepository implements AccountLedgerReportRepositoryInte
                                 ->orWhere('transfer_direction', 'site_to_office');
                         });
                 });
+            } elseif ($user->isSiteManager()) {
+                $query->where(function ($q) use ($user, $column) {
+                    $q->where($column, $user->id)
+                        ->orWhereHas('projectSite', function ($sq) use ($user) {
+                            $sq->where('created_by', $user->id);
+                        })
+                        ->orWhereHas('cashTransfer.projectSite', function ($sq) use ($user) {
+                            $sq->where('created_by', $user->id);
+                        });
+                });
             } else {
                 $query->where($column, $user->id);
             }

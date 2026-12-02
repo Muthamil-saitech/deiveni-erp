@@ -40,15 +40,17 @@ class SiteCashController extends Controller
      */
     public function index(Request $request): View|JsonResponse
     {
+        $user = $request->user();
         $transactions = $this->siteCashService->getAllTransactions($request->all());
-        $sites = $this->projectSiteService->getAllSites();
+        $sites = $user && ! $user->isAdmin() && ! $user->isAccountManager()
+            ? $this->projectSiteService->getAllSites()
+            : ProjectSite::with('client')->orderBy('id', 'desc')->get();
         $suppliers = Supplier::query()
             ->where('status', 'Active')
             ->with(['materials', 'materials.unit'])
             ->orderBy('name')
             ->get();
         $warehouseItems = $this->warehouseService->getInStockItems();
-        $user = $request->user();
         $purchaseOrders = $this->purchaseOrderService->getPendingPurchaseOrders(
             isSiteBased: false,
             user: $user,
@@ -862,7 +864,10 @@ class SiteCashController extends Controller
             ]);
         }
 
-        $sites = $this->projectSiteService->getAllSites();
+        $user = $request->user();
+        $sites = $user && ! $user->isAdmin() && ! $user->isAccountManager()
+            ? $this->projectSiteService->getAllSites()
+            : ProjectSite::with('client')->orderBy('id', 'desc')->get();
         $suppliers = Supplier::query()->where('status', 'Active')->orderBy('name')->get();
 
         $weeklyWage = null;

@@ -6,6 +6,7 @@ use App\Models\Branch;
 use App\Models\Client;
 use App\Models\Ledger;
 use App\Models\ProjectSite;
+use App\Models\Role;
 use App\Models\SiteCash;
 use App\Models\Supplier;
 use App\Models\User;
@@ -355,4 +356,89 @@ test('other report modules remain functional and unaffected', function () {
     // Warehouse Inventory
     $whRes = $this->actingAs($this->siteManager)->get('/reports/site/warehouse-inventory');
     $whRes->assertStatus(200);
+});
+
+test('site manager with ledger report permission sees ledger entries for their own sites', function () {
+    $smRole = Role::firstOrCreate(
+        ['slug' => 'site_manager_ledger_test'],
+        ['name' => 'Site Manager Ledger Test', 'is_system' => false]
+    );
+    $smRole->syncMenus(['dashboard', 'reports_ledger']);
+
+    $smUser = User::factory()->create([
+        'role' => UserRole::SiteManager,
+        'role_id' => $smRole->id,
+    ]);
+
+    $otherSmUser = User::factory()->create([
+        'role' => UserRole::SiteManager,
+    ]);
+
+    $ownSite = ProjectSite::create([
+        'client_id' => $this->client->id,
+        'name' => 'SM Own Site',
+        'location' => 'Madurai',
+        'work_type' => 'New Build',
+        'start_date' => '2026-11-01',
+        'end_date' => '2027-04-30',
+        'estimated_budget' => 200000,
+        'spent' => 0,
+        'status' => 'In Progress',
+        'created_by' => $smUser->id,
+    ]);
+
+    $otherSite = ProjectSite::create([
+        'client_id' => $this->client->id,
+        'name' => 'Other SM Site',
+        'location' => 'Chennai',
+        'work_type' => 'New Build',
+        'start_date' => '2026-11-01',
+        'end_date' => '2027-04-30',
+        'estimated_budget' => 200000,
+        'spent' => 0,
+        'status' => 'In Progress',
+        'created_by' => $otherSmUser->id,
+    ]);
+
+    $today = Carbon::today()->toDateString();
+
+    // Ledger entry for SM's own site created by Account Manager
+    Ledger::create([
+        'entry_date' => $today,
+        'flow' => 'income',
+        'source' => 'Client',
+        'amount' => 50000,
+        'project_site_id' => $ownSite->id,
+        'description' => 'Own Site Client Advance',
+        'created_by' => $this->accountManager->id,
+    ]);
+
+    // Ledger entry for another SM's site created by Account Manager
+    Ledger::create([
+        'entry_date' => $today,
+        'flow' => 'income',
+        'source' => 'Client',
+        'amount' => 30000,
+        'project_site_id' => $otherSite->id,
+        'description' => 'Other Site Client Advance',
+        'created_by' => $this->accountManager->id,
+    ]);
+
+    // Unrelated Office entry created by Account Manager
+    Ledger::create([
+        'entry_date' => $today,
+        'flow' => 'expense',
+        'source' => 'Office',
+        'amount' => 2000,
+        'description' => 'Office Tea Expense',
+        'created_by' => $this->accountManager->id,
+    ]);
+
+    $response = $this->actingAs($smUser)->getJson('/reports/account/ledger?period=all');
+    $response->assertStatus(200);
+
+    $descriptions = collect($response->json('data.transactions'))->pluck('desc')->all();
+    expect($descriptions)->toContain('Own Site Client Advance');
+    expect($descriptions)->not->toContain('Other Site Client Advance', 'Office Tea Expense');
+    expect((float) $response->json('data.kpis.total_in'))->toEqual(50000.0);
 });

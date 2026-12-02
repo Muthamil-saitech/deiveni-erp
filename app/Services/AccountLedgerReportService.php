@@ -6,6 +6,7 @@ use App\Models\SiteCash;
 use App\Repositories\Contracts\AccountLedgerReportRepositoryInterface;
 use App\Services\Contracts\AccountLedgerReportServiceInterface;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Auth;
 
 class AccountLedgerReportService implements AccountLedgerReportServiceInterface
 {
@@ -231,11 +232,19 @@ class AccountLedgerReportService implements AccountLedgerReportServiceInterface
      */
     public function getOfficeCashReconciliation(?int $siteId = null, ?string $startDate = null, ?string $endDate = null): array
     {
+        $user = Auth::user();
+
         // 1. Fetch all Office Cash dispatches (daily wage payments from office cash)
         $query = SiteCash::with(['projectSite.client', 'returnSiteCash'])
             ->where('wage_cash_source', 'office_cash')
             ->where('flow_type', 'outflow')
             ->where('transaction_type', 'Daily Wage Payment');
+
+        if ($user && $user->isSiteManager()) {
+            $query->whereHas('projectSite', function ($sq) use ($user) {
+                $sq->where('created_by', $user->id);
+            });
+        }
 
         if ($siteId) {
             $query->where('project_site_id', $siteId);
@@ -300,6 +309,12 @@ class AccountLedgerReportService implements AccountLedgerReportServiceInterface
         $retQuery = SiteCash::with('projectSite')
             ->where('transaction_type', 'Balance Returned')
             ->where('paid_to', 'Account Manager');
+
+        if ($user && $user->isSiteManager()) {
+            $retQuery->whereHas('projectSite', function ($sq) use ($user) {
+                $sq->where('created_by', $user->id);
+            });
+        }
 
         if ($siteId) {
             $retQuery->where('project_site_id', $siteId);

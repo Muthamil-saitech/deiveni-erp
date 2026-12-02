@@ -6,6 +6,7 @@ use App\Models\DailyAllocation;
 use App\Models\DailyAllocationItem;
 use App\Models\ProjectSite;
 use App\Models\PurchaseOrder;
+use App\Models\Role;
 use App\Models\SiteCash;
 use App\Models\Supplier;
 use App\Models\User;
@@ -969,4 +970,50 @@ test('weekly settlement endpoint returns settled weeks with daily site cash dedu
     $settledDetailRes->assertStatus(200);
     $settledDetailRes->assertSee('Fully Paid (Site Cash Settled)');
     $settledDetailRes->assertDontSee('Unpaid');
+});
+
+test('account manager sees all project sites on site cash page', function () {
+    $amRole = Role::firstOrCreate(
+        ['slug' => 'account_manager'],
+        ['name' => 'Account Manager', 'is_system' => true]
+    );
+    $amRole->syncMenus(['dashboard', 'site_cash']);
+
+    $accountManager = User::factory()->create([
+        'role' => UserRole::AccountManager,
+        'role_id' => $amRole->id,
+    ]);
+
+    $otherSiteManager = User::factory()->create([
+        'role' => UserRole::SiteManager,
+    ]);
+
+    $otherSite = ProjectSite::create([
+        'client_id' => $this->client->id,
+        'name' => 'Chennai Branch Site',
+        'location' => 'Chennai',
+        'work_type' => 'Renovation',
+        'start_date' => '2026-11-05',
+        'end_date' => '2027-05-30',
+        'estimated_budget' => 300000.00,
+        'spent' => 0.00,
+        'status' => 'In Progress',
+        'created_by' => $otherSiteManager->id,
+    ]);
+
+    $amResponse = $this->actingAs($accountManager)->get('/site-cash');
+    $amResponse->assertStatus(200);
+    $amResponse->assertSee('Madurai Main Site');
+    $amResponse->assertSee('Chennai Branch Site');
+
+    $amJsonResponse = $this->actingAs($accountManager)->getJson('/site-cash');
+    $amJsonResponse->assertStatus(200);
+    $siteNames = collect($amJsonResponse->json('sites'))->pluck('name')->all();
+    expect($siteNames)->toContain('Madurai Main Site', 'Chennai Branch Site');
+
+    $smJsonResponse = $this->actingAs($this->siteManager)->getJson('/site-cash');
+    $smJsonResponse->assertStatus(200);
+    $smSiteNames = collect($smJsonResponse->json('sites'))->pluck('name')->all();
+    expect($smSiteNames)->toContain('Madurai Main Site');
+    expect($smSiteNames)->not->toContain('Chennai Branch Site');
 });
